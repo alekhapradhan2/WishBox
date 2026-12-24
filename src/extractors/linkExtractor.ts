@@ -113,10 +113,13 @@ export async function extractProductFromUrl(
   }
 
   // Optional ScraperAPI fallback when cloud IPs (like AWS Lightsail) are blocked
+  const isGenericAjioWrapper =
+    domain.includes('ajio.com') && !resolvedUrl.includes('/p/');
   if (
     scraperApiKey &&
     (!title || !imageUrl) &&
-    !resolvedUrl.includes('onelink_id=')
+    !resolvedUrl.includes('onelink_id=') &&
+    !isGenericAjioWrapper
   ) {
     const proxyHtml = await fetchViaScraperApi(resolvedUrl, scraperApiKey);
     if (proxyHtml) {
@@ -216,10 +219,20 @@ export async function extractProductFromUrl(
     description: cleanText(description),
     brand: cleanBrandName(brand, storeName),
     price: cleanText(price),
-    imageUrl,
+    imageUrl: normalizeSheetsImageUrl(imageUrl),
     rawCategoryHint: cleanText(rawCategoryHint),
     scrapeSource
   };
+}
+
+function normalizeSheetsImageUrl(url: string): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  // Google Sheets =IMAGE() supports JPG/PNG/GIF/WEBP cleanly, not AVIF; Meesho CDN serves JPEG at .jpg
+  if (/^https:\/\/images\.meesho\.com\/.+\.avif(\?.*)?$/i.test(trimmed)) {
+    return trimmed.replace(/\.avif(\?.*)?$/i, '.jpg$1');
+  }
+  return trimmed;
 }
 
 function parseHtmlMetadata(
