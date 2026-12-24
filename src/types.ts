@@ -9,6 +9,7 @@ export interface WhatsAppLinkPreview {
   title?: string;
   description?: string;
   canonicalUrl?: string;
+  thumbnailBase64?: string;
 }
 
 export interface ExtractedProduct {
@@ -51,6 +52,7 @@ export interface ShoppingLinkRecord {
   price: string;
   category: string;
   imageUrl: string;
+  thumbnailBase64?: string;
   note: string;
   detectionMethod: string;
   createdAtIso: string;

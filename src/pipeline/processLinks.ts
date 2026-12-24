@@ -68,6 +68,10 @@ export async function buildShoppingRecord(
     price: classified.price,
     category: classified.category,
     imageUrl: classified.imageUrl,
+    thumbnailBase64:
+      !classified.imageUrl && context.whatsappPreview?.thumbnailBase64
+        ? context.whatsappPreview.thumbnailBase64
+        : undefined,
     note,
     detectionMethod: `${classified.detectionMethod} (${extracted.scrapeSource})`,
     createdAtIso: iso
@@ -91,7 +95,8 @@ export async function processShoppingUrls(
   for (const url of urls) {
     const record = await buildShoppingRecord(url, context, config, note);
 
-    await appendHistoryRecord(record);
+    const { thumbnailBase64: _omitThumb, ...historyRecord } = record;
+    await appendHistoryRecord(historyRecord);
 
     let sheetResult: SheetAppendResult;
     let queuedPending = false;

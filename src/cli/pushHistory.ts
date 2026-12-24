@@ -183,6 +183,10 @@ async function main(): Promise<void> {
         price: classified.price,
         category: classified.category,
         imageUrl: classified.imageUrl,
+        thumbnailBase64:
+          !classified.imageUrl && item.whatsappPreview?.thumbnailBase64
+            ? item.whatsappPreview.thumbnailBase64
+            : undefined,
         note,
         detectionMethod: `${classified.detectionMethod} (${extracted.scrapeSource})`,
         createdAtIso: iso
@@ -243,7 +247,8 @@ async function flushBatch(
   }
 
   for (const entry of batch) {
-    await appendHistoryRecord(entry.record);
+    const { thumbnailBase64: _omitThumb, ...historyRecord } = entry.record;
+    await appendHistoryRecord(historyRecord);
     pushedKeys.add(entry.dedupKey);
   }
   await savePushedKeys(pushedKeys);

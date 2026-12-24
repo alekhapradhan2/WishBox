@@ -293,6 +293,8 @@ async function handleIncomingMessage(params: {
     );
     if (record.imageUrl) {
       console.log(`     🖼️ Image: ${record.imageUrl}`);
+    } else if (record.thumbnailBase64) {
+      console.log('     🖼️ Image: WhatsApp thumbnail fallback -> Google Drive');
     }
 
     if (sheetResult.ok) {
@@ -390,7 +392,14 @@ export function isChatAllowed(
 
 export function extractLinkPreview(
   message: proto.IMessage | null | undefined
-): { title?: string; description?: string; canonicalUrl?: string } | undefined {
+):
+  | {
+      title?: string;
+      description?: string;
+      canonicalUrl?: string;
+      thumbnailBase64?: string;
+    }
+  | undefined {
   if (!message) return undefined;
 
   const unwrapped =
@@ -401,14 +410,21 @@ export function extractLinkPreview(
     message;
 
   const ext = unwrapped.extendedTextMessage;
-  if (!ext) return undefined;
+  const imgThumb = unwrapped.imageMessage?.jpegThumbnail;
+  const thumbBytes = ext?.jpegThumbnail || imgThumb;
+  const thumbnailBase64 =
+    thumbBytes && thumbBytes.length > 100
+      ? Buffer.from(thumbBytes).toString('base64')
+      : undefined;
 
-  const title = ext.title?.trim() || undefined;
-  const description = ext.description?.trim() || undefined;
-  const canonicalUrl = ext.matchedText?.trim() || undefined;
+  const title = ext?.title?.trim() || undefined;
+  const description = ext?.description?.trim() || undefined;
+  const canonicalUrl = ext?.matchedText?.trim() || undefined;
 
-  if (!title && !description && !canonicalUrl) return undefined;
-  return { title, description, canonicalUrl };
+  if (!title && !description && !canonicalUrl && !thumbnailBase64) {
+    return undefined;
+  }
+  return { title, description, canonicalUrl, thumbnailBase64 };
 }
 
 export function extractMessageText(

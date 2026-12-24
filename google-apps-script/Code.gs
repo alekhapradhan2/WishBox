@@ -228,6 +228,8 @@ function appendBatchToTab(ss, sheetName, items, skipDuplicateUrls) {
       existingKeySet[dedupKey] = existingLastRow + rowsToWrite.length + 1;
     }
 
+    item.imageUrl = resolveItemImageUrl(item);
+
     const imageFormula = item.imageUrl
       ? '=IMAGE("' + escapeFormulaString(item.imageUrl) + '", 1)'
       : '';
@@ -350,6 +352,35 @@ function sanitizeSheetName(name) {
     .replace(/\s+/g, ' ')
     .trim();
   return (cleaned || 'Other Shopping').slice(0, 95);
+}
+
+function resolveItemImageUrl(item) {
+  if (item.imageUrl) {
+    return item.imageUrl;
+  }
+  if (!item.thumbnailBase64) {
+    return '';
+  }
+
+  try {
+    const folderName = 'WishBox Product Thumbnails';
+    const folders = DriveApp.getFoldersByName(folderName);
+    const folder = folders.hasNext()
+      ? folders.next()
+      : DriveApp.createFolder(folderName);
+
+    const bytes = Utilities.base64Decode(item.thumbnailBase64);
+    const safeTitle = String(item.productName || 'product')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 40);
+    const fileName = safeTitle + '_' + new Date().getTime() + '.jpg';
+    const blob = Utilities.newBlob(bytes, 'image/jpeg', fileName);
+    const file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return 'https://lh3.googleusercontent.com/d/' + file.getId();
+  } catch (e) {
+    return '';
+  }
 }
 
 function escapeFormulaString(value) {

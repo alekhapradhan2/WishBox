@@ -18,11 +18,13 @@ const BOT_BLOCK_TITLES = [
   'pardon our interruption',
   'captcha',
   '403 forbidden',
-  'are you a human'
+  'are you a human',
+  'site maintenance',
+  'please contact your administrator'
 ];
 
-// Sites known to return 403/EPROXYNEEDED on Microlink free tier
-const SKIP_MICROLINK_DOMAINS = ['meesho.com', 'ajio.com'];
+// Sites known to block cloud/Microlink IPs with 403 or Site Maintenance
+const SKIP_MICROLINK_DOMAINS = ['meesho.com', 'ajio.com', 'myntra.com'];
 
 export interface ExtractProductOptions {
   enableMicrolinkFallback?: boolean;
@@ -51,7 +53,7 @@ export async function extractProductFromUrl(
         'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
         'Cache-Control': 'no-cache'
       },
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(7000)
     });
 
     if (response.url) {
