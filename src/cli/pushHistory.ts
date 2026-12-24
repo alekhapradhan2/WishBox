@@ -138,6 +138,7 @@ async function main(): Promise<void> {
             .trim();
           const extracted = await extractProductFromUrl(item.url, {
             enableMicrolinkFallback: config.enableMicrolinkFallback,
+            scraperApiKey: config.scraperApiKey,
             whatsappPreview: item.whatsappPreview,
             whatsappMessageText: note || item.messageText
           });
@@ -184,7 +185,9 @@ async function main(): Promise<void> {
         category: classified.category,
         imageUrl: classified.imageUrl,
         thumbnailBase64:
-          !classified.imageUrl && item.whatsappPreview?.thumbnailBase64
+          config.enableWhatsAppThumbnailFallback &&
+          !classified.imageUrl &&
+          item.whatsappPreview?.thumbnailBase64
             ? item.whatsappPreview.thumbnailBase64
             : undefined,
         note,

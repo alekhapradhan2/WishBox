@@ -1,6 +1,9 @@
+import dns from 'node:dns';
 import { loadConfig } from './config/env.js';
 import { AppsScriptClient } from './sheets/appsScriptClient.js';
 import { startWhatsAppBot } from './whatsapp/bot.js';
+
+dns.setDefaultResultOrder('ipv4first');
 
 async function main(): Promise<void> {
   const config = loadConfig();

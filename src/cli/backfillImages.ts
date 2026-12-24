@@ -4,8 +4,9 @@ import { AppsScriptClient } from '../sheets/appsScriptClient.js';
 
 const CONCURRENCY = 4;
 const BATCH_SIZE = 20;
+const WATCH_INTERVAL_MS = 2 * 60 * 1000;
 
-async function main(): Promise<void> {
+async function runOnce(): Promise<void> {
   const config = loadConfig();
   const client = new AppsScriptClient({
     webhookUrl: config.googleAppsScriptUrl,
@@ -26,7 +27,7 @@ async function main(): Promise<void> {
       listRes.error ||
         'Make sure updated google-apps-script/Code.gs (New version) is deployed.'
     );
-    process.exit(1);
+    return;
   }
 
   const urls = listRes.urls;
@@ -44,7 +45,8 @@ async function main(): Promise<void> {
     const results = await Promise.all(
       slice.map(async (url) => {
         const extracted = await extractProductFromUrl(url, {
-          enableMicrolinkFallback: config.enableMicrolinkFallback
+          enableMicrolinkFallback: config.enableMicrolinkFallback,
+          scraperApiKey: config.scraperApiKey
         });
         return { url, imageUrl: extracted.imageUrl, store: extracted.storeName };
       })
@@ -79,7 +81,7 @@ async function main(): Promise<void> {
     const updateRes = await client.updateImages(batch);
     if (!updateRes.ok) {
       console.error('❌ Failed updating batch in Google Sheets:', updateRes.error);
-      process.exit(1);
+      return;
     }
     const count = updateRes.updatedRows ?? 0;
     totalRowsUpdated += count;
@@ -91,6 +93,22 @@ async function main(): Promise<void> {
   console.log(
     `\n✅ Image backfill complete! Updated ${totalRowsUpdated} row(s) across your Google Sheet tabs.`
   );
+}
+
+async function main(): Promise<void> {
+  const watchMode = process.argv.includes('--watch');
+  await runOnce();
+
+  if (!watchMode) return;
+
+  console.log(
+    `\n👀 Watch mode enabled — checking for new missing images every ${
+      WATCH_INTERVAL_MS / 60000
+    } minute(s) from this PC...`
+  );
+  setInterval(() => {
+    void runOnce();
+  }, WATCH_INTERVAL_MS);
 }
 
 main().catch((err) => {

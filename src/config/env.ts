@@ -34,6 +34,8 @@ export interface AppConfig {
   masterSheetName: string;
   appTimezone: string;
   enableMicrolinkFallback: boolean;
+  enableWhatsAppThumbnailFallback: boolean;
+  scraperApiKey: string;
   logLevel: string;
 }
 
@@ -63,6 +65,11 @@ export function loadConfig(): AppConfig {
     masterSheetName: (process.env.MASTER_SHEET_NAME ?? 'All Shopping Links').trim(),
     appTimezone: (process.env.APP_TIMEZONE || 'Asia/Kolkata').trim(),
     enableMicrolinkFallback: parseBool(process.env.ENABLE_MICROLINK_FALLBACK, true),
+    enableWhatsAppThumbnailFallback: parseBool(
+      process.env.ENABLE_WHATSAPP_THUMBNAIL_FALLBACK,
+      false
+    ),
+    scraperApiKey: (process.env.SCRAPER_API_KEY || '').trim(),
     logLevel: (process.env.LOG_LEVEL || 'info').trim()
   };
 }

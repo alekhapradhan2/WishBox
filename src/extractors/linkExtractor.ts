@@ -1,5 +1,8 @@
 import * as cheerio from 'cheerio';
+import dns from 'node:dns';
 import type { ExtractedProduct, WhatsAppLinkPreview } from '../types.js';
+
+dns.setDefaultResultOrder('ipv4first');
 import {
   extractDomain,
   inferStoreName,
@@ -28,6 +31,7 @@ const SKIP_MICROLINK_DOMAINS = ['meesho.com', 'ajio.com', 'myntra.com'];
 
 export interface ExtractProductOptions {
   enableMicrolinkFallback?: boolean;
+  scraperApiKey?: string;
   whatsappPreview?: WhatsAppLinkPreview;
   whatsappMessageText?: string;
 }
@@ -37,6 +41,7 @@ export async function extractProductFromUrl(
   options: ExtractProductOptions = {}
 ): Promise<ExtractedProduct> {
   const enableMicrolink = options.enableMicrolinkFallback !== false;
+  const scraperApiKey = (options.scraperApiKey || '').trim();
   const preview = options.whatsappPreview;
 
   let resolvedUrl = preview?.canonicalUrl || rawUrl;
@@ -51,7 +56,11 @@ export async function extractProductFromUrl(
         Accept:
           'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
         'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
-        'Cache-Control': 'no-cache'
+        'Cache-Control': 'no-cache',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Upgrade-Insecure-Requests': '1'
       },
       signal: AbortSignal.timeout(7000)
     });
@@ -93,6 +102,31 @@ export async function extractProductFromUrl(
       }
       if (title || imageUrl) {
         scrapeSource = 'html';
+      }
+    }
+  }
+
+  // Optional ScraperAPI fallback when cloud IPs (like AWS Lightsail) are blocked
+  if (
+    scraperApiKey &&
+    (!title || !imageUrl) &&
+    !resolvedUrl.includes('onelink_id=')
+  ) {
+    const proxyHtml = await fetchViaScraperApi(resolvedUrl, scraperApiKey);
+    if (proxyHtml) {
+      const parsed = parseHtmlMetadata(proxyHtml, resolvedUrl);
+      if (!looksLikeBotBlock(parsed.title)) {
+        if (!title && parsed.title) title = parsed.title;
+        if (!description && parsed.description) description = parsed.description;
+        if (!brand && parsed.brand) brand = parsed.brand;
+        if (!price && parsed.price) price = parsed.price;
+        if (!imageUrl && parsed.imageUrl) imageUrl = parsed.imageUrl;
+        if (!rawCategoryHint && parsed.rawCategoryHint) {
+          rawCategoryHint = parsed.rawCategoryHint;
+        }
+        if (title || imageUrl) {
+          scrapeSource = 'html';
+        }
       }
     }
   }
@@ -393,6 +427,26 @@ function extractPriceFromOffers(offersField: unknown): string {
   const currency = asString(obj.priceCurrency);
   if (!rawPrice) return '';
   return formatCurrencyAmount(currency, rawPrice);
+}
+
+async function fetchViaScraperApi(
+  targetUrl: string,
+  apiKey: string
+): Promise<string> {
+  try {
+    const endpoint = `https://api.scraperapi.com/?api_key=${encodeURIComponent(
+      apiKey
+    )}&url=${encodeURIComponent(targetUrl)}&country_code=in`;
+    const res = await fetch(endpoint, {
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!res.ok) return '';
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('text/html')) return '';
+    return await res.text();
+  } catch {
+    return '';
+  }
 }
 
 async function fetchMicrolinkMetadata(

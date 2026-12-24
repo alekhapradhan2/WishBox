@@ -42,6 +42,7 @@ export async function buildShoppingRecord(
 
   const extracted = await extractProductFromUrl(url, {
     enableMicrolinkFallback: config.enableMicrolinkFallback,
+    scraperApiKey: config.scraperApiKey,
     whatsappPreview: context.whatsappPreview,
     whatsappMessageText: note || context.messageText
   });
@@ -69,7 +70,9 @@ export async function buildShoppingRecord(
     category: classified.category,
     imageUrl: classified.imageUrl,
     thumbnailBase64:
-      !classified.imageUrl && context.whatsappPreview?.thumbnailBase64
+      config.enableWhatsAppThumbnailFallback &&
+      !classified.imageUrl &&
+      context.whatsappPreview?.thumbnailBase64
         ? context.whatsappPreview.thumbnailBase64
         : undefined,
     note,
