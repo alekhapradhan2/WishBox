@@ -77,6 +77,10 @@ export async function extractProductFromUrl(
     // Network / timeout handled by fallback strategies below
   }
 
+  const unwrappedDeepLink = unwrapEmbeddedProductUrl(resolvedUrl);
+  if (unwrappedDeepLink.url) {
+    resolvedUrl = unwrappedDeepLink.url;
+  }
   const domain = extractDomain(resolvedUrl);
   const storeName = inferStoreName(resolvedUrl);
   const slugInfo = parseShoppingUrlSlug(resolvedUrl);
@@ -85,9 +89,9 @@ export async function extractProductFromUrl(
   let description = '';
   let brand = '';
   let price = '';
-  let imageUrl = '';
+  let imageUrl = unwrappedDeepLink.directImageUrl || '';
   let rawCategoryHint = slugInfo.categoryHint || '';
-  let scrapeSource: ExtractedProduct['scrapeSource'] = 'fallback';
+  let scrapeSource: ExtractedProduct['scrapeSource'] = imageUrl ? 'url-slug' : 'fallback';
 
   if (html) {
     const parsed = parseHtmlMetadata(html, resolvedUrl);
@@ -96,7 +100,9 @@ export async function extractProductFromUrl(
       description = parsed.description;
       brand = parsed.brand;
       price = parsed.price;
-      imageUrl = parsed.imageUrl;
+      if (parsed.imageUrl) {
+        imageUrl = parsed.imageUrl;
+      }
       if (parsed.rawCategoryHint) {
         rawCategoryHint = parsed.rawCategoryHint;
       }
@@ -447,6 +453,33 @@ async function fetchViaScraperApi(
   } catch {
     return '';
   }
+}
+
+function unwrapEmbeddedProductUrl(rawUrl: string): {
+  url: string;
+  directImageUrl: string;
+} {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+
+    if (host.includes('google.') && parsed.pathname.includes('/imgres')) {
+      const img = parsed.searchParams.get('imgurl') || '';
+      const refUrl = parsed.searchParams.get('imgrefurl') || '';
+      return {
+        url: refUrl.startsWith('http') ? refUrl : '',
+        directImageUrl: img.startsWith('http') ? img : ''
+      };
+    }
+
+    const deepLink = parsed.searchParams.get('deep_link_value') || '';
+    if (deepLink.startsWith('http')) {
+      return { url: deepLink, directImageUrl: '' };
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return { url: '', directImageUrl: '' };
 }
 
 async function fetchMicrolinkMetadata(
