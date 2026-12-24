@@ -82,6 +82,81 @@ function doPost(e) {
       });
     }
 
+    if (payload.action === 'listMissingImages') {
+      const sheets = ss.getSheets();
+      const missingMap = {};
+      for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
+        const sheet = sheets[sIdx];
+        const lastRow = sheet.getLastRow();
+        if (lastRow <= 1) continue;
+        const linkCol = findColumnIndex(sheet, 'shopping link', 12);
+        const imgUrlCol = findColumnIndex(sheet, 'image url', 13);
+        if (linkCol <= 0 || imgUrlCol <= 0) continue;
+
+        const values = sheet
+          .getRange(2, 1, lastRow - 1, sheet.getLastColumn())
+          .getValues();
+        for (let r = 0; r < values.length; r++) {
+          const url = String(values[r][linkCol - 1] || '').trim();
+          const imgUrl = String(values[r][imgUrlCol - 1] || '').trim();
+          if (url && !imgUrl) {
+            missingMap[url] = true;
+          }
+        }
+      }
+      return jsonResponse({
+        ok: true,
+        urls: Object.keys(missingMap)
+      });
+    }
+
+    if (payload.action === 'updateImages') {
+      const updates = Array.isArray(payload.updates) ? payload.updates : [];
+      const urlToImg = {};
+      for (let i = 0; i < updates.length; i++) {
+        const u = updates[i];
+        if (u && u.url && u.imageUrl) {
+          urlToImg[String(u.url).trim()] = String(u.imageUrl).trim();
+        }
+      }
+
+      let updatedRows = 0;
+      const sheets = ss.getSheets();
+      for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
+        const sheet = sheets[sIdx];
+        const lastRow = sheet.getLastRow();
+        if (lastRow <= 1) continue;
+
+        const linkCol = findColumnIndex(sheet, 'shopping link', 12);
+        const previewCol = findColumnIndex(sheet, 'image preview', 10);
+        const imgUrlCol = findColumnIndex(sheet, 'image url', 13);
+        if (linkCol <= 0 || previewCol <= 0 || imgUrlCol <= 0) continue;
+
+        const values = sheet
+          .getRange(2, 1, lastRow - 1, sheet.getLastColumn())
+          .getValues();
+        for (let r = 0; r < values.length; r++) {
+          const rowUrl = String(values[r][linkCol - 1] || '').trim();
+          const existingImg = String(values[r][imgUrlCol - 1] || '').trim();
+          const newImg = urlToImg[rowUrl];
+          if (rowUrl && !existingImg && newImg) {
+            const rowNum = r + 2;
+            sheet
+              .getRange(rowNum, previewCol)
+              .setValue('=IMAGE("' + escapeFormulaString(newImg) + '", 1)');
+            sheet.getRange(rowNum, imgUrlCol).setValue(newImg);
+            sheet.setRowHeight(rowNum, IMAGE_ROW_HEIGHT);
+            updatedRows += 1;
+          }
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        updatedRows: updatedRows
+      });
+    }
+
     const masterSheetName = payload.masterSheetName
       ? sanitizeSheetName(payload.masterSheetName)
       : '';

@@ -116,6 +116,43 @@ export class AppsScriptClient {
     });
   }
 
+  public async listMissingImages(): Promise<
+    SheetAppendResult & { urls?: string[] }
+  > {
+    if (!this.webhookUrl) {
+      return {
+        ok: false,
+        error: 'GOOGLE_APPS_SCRIPT_URL is not set in .env'
+      };
+    }
+
+    return this.postJson({
+      action: 'listMissingImages',
+      secret: this.secret || undefined
+    });
+  }
+
+  public async updateImages(
+    updates: Array<{ url: string; imageUrl: string }>
+  ): Promise<SheetAppendResult & { updatedRows?: number }> {
+    if (!this.webhookUrl) {
+      return {
+        ok: false,
+        error: 'GOOGLE_APPS_SCRIPT_URL is not set in .env'
+      };
+    }
+
+    if (updates.length === 0) {
+      return { ok: true, updatedRows: 0 };
+    }
+
+    return this.postJson({
+      action: 'updateImages',
+      secret: this.secret || undefined,
+      updates
+    });
+  }
+
   private async postJson(body: Record<string, unknown>): Promise<SheetAppendResult> {
     try {
       const response = await fetch(this.webhookUrl, {

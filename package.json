@@ -15,6 +15,7 @@
     "history:scan": "tsx src/cli/scanHistory.ts",
     "history:push": "tsx src/cli/pushHistory.ts",
     "sheets:clear": "tsx src/cli/clearSheets.ts",
+    "sheets:backfill-images": "tsx src/cli/backfillImages.ts",
     "test:unit": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
