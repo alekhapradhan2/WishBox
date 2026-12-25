@@ -543,9 +543,10 @@ async function fetchViaProvider(
       headers['x-api-key'] = apiKey;
     }
 
+    const timeoutMs = provider === 'zenrows' ? 45000 : 25000;
     const res = await fetch(endpoint, {
       headers,
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
 
     if (!res.ok) {
@@ -570,7 +571,12 @@ async function fetchViaProvider(
       return '';
     }
     return await res.text();
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[Scraper] ${provider} request error (${
+        err instanceof Error ? err.message : String(err)
+      }); trying next provider.`
+    );
     return '';
   }
 }
