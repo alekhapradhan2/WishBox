@@ -566,11 +566,15 @@ async function fetchViaProvider(
       return '';
     }
 
-    const ct = res.headers.get('content-type') || '';
-    if (ct && !ct.includes('text/html') && !ct.includes('application/xhtml')) {
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('application/json') || ct.startsWith('image/')) {
       return '';
     }
-    return await res.text();
+    const bodyText = await res.text();
+    if (!bodyText.includes('<')) {
+      return '';
+    }
+    return bodyText;
   } catch (err) {
     console.warn(
       `[Scraper] ${provider} request error (${
