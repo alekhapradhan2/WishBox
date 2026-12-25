@@ -36,6 +36,9 @@ async function main(): Promise<void> {
     for (const url of urls) {
       const extracted = await extractProductFromUrl(url, {
         enableMicrolinkFallback: config.enableMicrolinkFallback,
+        scraperApiKey: config.scraperApiKey,
+        zenRowsApiKey: config.zenRowsApiKey,
+        scrapingAntApiKey: config.scrapingAntApiKey,
         whatsappMessageText: inputText
       });
       const classified = await classifyProduct(extracted, {

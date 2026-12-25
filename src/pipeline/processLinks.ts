@@ -43,6 +43,8 @@ export async function buildShoppingRecord(
   const extracted = await extractProductFromUrl(url, {
     enableMicrolinkFallback: config.enableMicrolinkFallback,
     scraperApiKey: config.scraperApiKey,
+    zenRowsApiKey: config.zenRowsApiKey,
+    scrapingAntApiKey: config.scrapingAntApiKey,
     whatsappPreview: context.whatsappPreview,
     whatsappMessageText: note || context.messageText
   });

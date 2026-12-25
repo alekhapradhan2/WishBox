@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import dns from 'node:dns';
+import { getCachedProduct, saveCachedProduct } from '../storage/scrapeCache.js';
 import type { ExtractedProduct, WhatsAppLinkPreview } from '../types.js';
 
 dns.setDefaultResultOrder('ipv4first');
@@ -32,9 +33,16 @@ const SKIP_MICROLINK_DOMAINS = ['meesho.com', 'ajio.com', 'myntra.com'];
 export interface ExtractProductOptions {
   enableMicrolinkFallback?: boolean;
   scraperApiKey?: string;
+  zenRowsApiKey?: string;
+  scrapingAntApiKey?: string;
   whatsappPreview?: WhatsAppLinkPreview;
   whatsappMessageText?: string;
 }
+
+type ScrapeProviderName = 'scraperapi' | 'zenrows' | 'scrapingant';
+
+const providerCooldownUntil = new Map<ScrapeProviderName, number>();
+const providerBlockedDomains = new Map<ScrapeProviderName, Set<string>>();
 
 export async function extractProductFromUrl(
   rawUrl: string,
@@ -42,13 +50,25 @@ export async function extractProductFromUrl(
 ): Promise<ExtractedProduct> {
   const enableMicrolink = options.enableMicrolinkFallback !== false;
   const scraperApiKey = (options.scraperApiKey || '').trim();
+  const zenRowsApiKey = (options.zenRowsApiKey || '').trim();
+  const scrapingAntApiKey = (options.scrapingAntApiKey || '').trim();
   const preview = options.whatsappPreview;
+
+  const cached = await getCachedProduct(rawUrl);
+  if (cached) {
+    return cached;
+  }
 
   let resolvedUrl = preview?.canonicalUrl || rawUrl;
   let html = '';
 
+  const initialUnwrapped = unwrapEmbeddedProductUrl(resolvedUrl);
+  if (initialUnwrapped.url) {
+    resolvedUrl = initialUnwrapped.url;
+  }
+
   try {
-    const response = await fetch(rawUrl, {
+    const response = await fetch(resolvedUrl, {
       method: 'GET',
       redirect: 'follow',
       headers: {
@@ -81,6 +101,8 @@ export async function extractProductFromUrl(
   if (unwrappedDeepLink.url) {
     resolvedUrl = unwrappedDeepLink.url;
   }
+  const directImageUrl =
+    initialUnwrapped.directImageUrl || unwrappedDeepLink.directImageUrl || '';
   const domain = extractDomain(resolvedUrl);
   const storeName = inferStoreName(resolvedUrl);
   const slugInfo = parseShoppingUrlSlug(resolvedUrl);
@@ -89,7 +111,7 @@ export async function extractProductFromUrl(
   let description = '';
   let brand = '';
   let price = '';
-  let imageUrl = unwrappedDeepLink.directImageUrl || '';
+  let imageUrl = directImageUrl;
   let rawCategoryHint = slugInfo.categoryHint || '';
   let scrapeSource: ExtractedProduct['scrapeSource'] = imageUrl ? 'url-slug' : 'fallback';
 
@@ -112,30 +134,45 @@ export async function extractProductFromUrl(
     }
   }
 
-  // Optional ScraperAPI fallback when cloud IPs (like AWS Lightsail) are blocked
+  // Multi-provider scraping failover (ScraperAPI -> ZenRows -> ScrapingAnt) ONLY when direct fetch missed title/image
   const isGenericAjioWrapper =
     domain.includes('ajio.com') && !resolvedUrl.includes('/p/');
   if (
-    scraperApiKey &&
     (!title || !imageUrl) &&
     !resolvedUrl.includes('onelink_id=') &&
     !isGenericAjioWrapper
   ) {
-    const proxyHtml = await fetchViaScraperApi(resolvedUrl, scraperApiKey);
-    if (proxyHtml) {
+    const providers: Array<{ name: ScrapeProviderName; apiKey: string }> = [
+      { name: 'scraperapi', apiKey: scraperApiKey },
+      { name: 'zenrows', apiKey: zenRowsApiKey },
+      { name: 'scrapingant', apiKey: scrapingAntApiKey }
+    ].filter((p): p is { name: ScrapeProviderName; apiKey: string } => Boolean(p.apiKey));
+
+    for (const provider of providers) {
+      if (title && imageUrl) break;
+      if (isProviderUnavailable(provider.name, domain)) continue;
+
+      const proxyHtml = await fetchViaProvider(
+        provider.name,
+        resolvedUrl,
+        domain,
+        provider.apiKey
+      );
+      if (!proxyHtml) continue;
+
       const parsed = parseHtmlMetadata(proxyHtml, resolvedUrl);
-      if (!looksLikeBotBlock(parsed.title)) {
-        if (!title && parsed.title) title = parsed.title;
-        if (!description && parsed.description) description = parsed.description;
-        if (!brand && parsed.brand) brand = parsed.brand;
-        if (!price && parsed.price) price = parsed.price;
-        if (!imageUrl && parsed.imageUrl) imageUrl = parsed.imageUrl;
-        if (!rawCategoryHint && parsed.rawCategoryHint) {
-          rawCategoryHint = parsed.rawCategoryHint;
-        }
-        if (title || imageUrl) {
-          scrapeSource = 'html';
-        }
+      if (looksLikeBotBlock(parsed.title)) continue;
+
+      if (!title && parsed.title) title = parsed.title;
+      if (!description && parsed.description) description = parsed.description;
+      if (!brand && parsed.brand) brand = parsed.brand;
+      if (!price && parsed.price) price = parsed.price;
+      if (!imageUrl && parsed.imageUrl) imageUrl = parsed.imageUrl;
+      if (!rawCategoryHint && parsed.rawCategoryHint) {
+        rawCategoryHint = parsed.rawCategoryHint;
+      }
+      if (title || imageUrl) {
+        scrapeSource = 'html';
       }
     }
   }
@@ -210,7 +247,7 @@ export async function extractProductFromUrl(
     title = cleanNote || `${storeName} Product`;
   }
 
-  return {
+  const result: ExtractedProduct = {
     originalUrl: rawUrl,
     resolvedUrl,
     domain,
@@ -223,6 +260,12 @@ export async function extractProductFromUrl(
     rawCategoryHint: cleanText(rawCategoryHint),
     scrapeSource
   };
+
+  if (result.imageUrl) {
+    await saveCachedProduct(rawUrl, result);
+  }
+
+  return result;
 }
 
 function normalizeSheetsImageUrl(url: string): string {
@@ -448,20 +491,84 @@ function extractPriceFromOffers(offersField: unknown): string {
   return formatCurrencyAmount(currency, rawPrice);
 }
 
-async function fetchViaScraperApi(
+function isProviderUnavailable(
+  provider: ScrapeProviderName,
+  domain: string
+): boolean {
+  const blockedUntil = providerCooldownUntil.get(provider) || 0;
+  if (blockedUntil > Date.now()) return true;
+
+  const blockedDomains = providerBlockedDomains.get(provider);
+  if (blockedDomains && domain && blockedDomains.has(domain)) {
+    return true;
+  }
+  return false;
+}
+
+function markProviderBlockedDomain(
+  provider: ScrapeProviderName,
+  domain: string
+): void {
+  if (!domain) return;
+  let set = providerBlockedDomains.get(provider);
+  if (!set) {
+    set = new Set<string>();
+    providerBlockedDomains.set(provider, set);
+  }
+  set.add(domain);
+}
+
+async function fetchViaProvider(
+  provider: ScrapeProviderName,
   targetUrl: string,
+  domain: string,
   apiKey: string
 ): Promise<string> {
   try {
-    const endpoint = `https://api.scraperapi.com/?api_key=${encodeURIComponent(
-      apiKey
-    )}&url=${encodeURIComponent(targetUrl)}&country_code=in`;
+    let endpoint = '';
+    const headers: Record<string, string> = {};
+
+    if (provider === 'scraperapi') {
+      endpoint = `https://api.scraperapi.com/?api_key=${encodeURIComponent(
+        apiKey
+      )}&url=${encodeURIComponent(targetUrl)}&country_code=in`;
+    } else if (provider === 'zenrows') {
+      endpoint = `https://api.zenrows.com/v1/?apikey=${encodeURIComponent(
+        apiKey
+      )}&url=${encodeURIComponent(targetUrl)}&mode=auto`;
+    } else {
+      endpoint = `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(
+        targetUrl
+      )}&browser=false`;
+      headers['x-api-key'] = apiKey;
+    }
+
     const res = await fetch(endpoint, {
+      headers,
       signal: AbortSignal.timeout(25000)
     });
-    if (!res.ok) return '';
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 402 || res.status === 403) {
+        providerCooldownUntil.set(provider, Date.now() + 60 * 60 * 1000);
+        console.warn(
+          `[Scraper] ${provider} quota/auth failed (${res.status}); failing over to next provider.`
+        );
+      } else if (res.status === 429) {
+        providerCooldownUntil.set(provider, Date.now() + 2 * 60 * 1000);
+        console.warn(
+          `[Scraper] ${provider} rate-limited (429); failing over to next provider.`
+        );
+      } else if (res.status === 422 && provider === 'scrapingant') {
+        markProviderBlockedDomain(provider, domain);
+      }
+      return '';
+    }
+
     const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('text/html')) return '';
+    if (ct && !ct.includes('text/html') && !ct.includes('application/xhtml')) {
+      return '';
+    }
     return await res.text();
   } catch {
     return '';

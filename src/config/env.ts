@@ -36,6 +36,8 @@ export interface AppConfig {
   enableMicrolinkFallback: boolean;
   enableWhatsAppThumbnailFallback: boolean;
   scraperApiKey: string;
+  scrapingAntApiKey: string;
+  zenRowsApiKey: string;
   logLevel: string;
 }
 
@@ -70,6 +72,8 @@ export function loadConfig(): AppConfig {
       false
     ),
     scraperApiKey: (process.env.SCRAPER_API_KEY || '').trim(),
+    scrapingAntApiKey: (process.env.SCRAPINGANT_API_KEY || '').trim(),
+    zenRowsApiKey: (process.env.ZENROWS_API_KEY || '').trim(),
     logLevel: (process.env.LOG_LEVEL || 'info').trim()
   };
 }

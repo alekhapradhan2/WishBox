@@ -21,6 +21,14 @@ async function main(): Promise<void> {
       config.geminiApiKey ? `Gemini (${config.geminiModel}) + Keyword Fallback` : 'Keyword & Store Rules'
     }`
   );
+  const providers = [
+    config.scraperApiKey ? 'ScraperAPI' : '',
+    config.zenRowsApiKey ? 'ZenRows' : '',
+    config.scrapingAntApiKey ? 'ScrapingAnt' : ''
+  ].filter(Boolean);
+  console.log(
+    `Scraping APIs  : ${providers.length ? providers.join(' -> ') : 'Direct HTTP only'}`
+  );
   console.log(`Timezone       : ${config.appTimezone}`);
 
   if (sheetsClient.isConfigured()) {

@@ -139,6 +139,8 @@ async function main(): Promise<void> {
           const extracted = await extractProductFromUrl(item.url, {
             enableMicrolinkFallback: config.enableMicrolinkFallback,
             scraperApiKey: config.scraperApiKey,
+            zenRowsApiKey: config.zenRowsApiKey,
+            scrapingAntApiKey: config.scrapingAntApiKey,
             whatsappPreview: item.whatsappPreview,
             whatsappMessageText: note || item.messageText
           });

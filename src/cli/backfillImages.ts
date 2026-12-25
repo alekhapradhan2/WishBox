@@ -46,7 +46,9 @@ async function runOnce(): Promise<void> {
       slice.map(async (url) => {
         const extracted = await extractProductFromUrl(url, {
           enableMicrolinkFallback: config.enableMicrolinkFallback,
-          scraperApiKey: config.scraperApiKey
+          scraperApiKey: config.scraperApiKey,
+          zenRowsApiKey: config.zenRowsApiKey,
+          scrapingAntApiKey: config.scrapingAntApiKey
         });
         return { url, imageUrl: extracted.imageUrl, store: extracted.storeName };
       })
